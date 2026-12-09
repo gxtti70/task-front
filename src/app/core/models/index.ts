@@ -23,6 +23,13 @@ export interface PresenceEntry {
   lastSeenAt: string | null;
 }
 
+/** Foto de perfil de un usuario (`GET /api/users/{id}`); vacía si no tiene. */
+export interface UserAvatar {
+  id: string;
+  fullName: string;
+  avatarData: string | null;
+}
+
 export interface ProfileUpdateRequest {
   fullName: string;
   avatarData?: string;

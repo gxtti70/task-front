@@ -7,13 +7,24 @@ import { CallService } from '../core/services/call.service';
 import { ChatService } from '../core/services/chat.service';
 import { AuthService } from '../core/services/auth.service';
 import { ToastService } from '../core/services/toast.service';
+import { UserDirectoryService } from '../core/services/user-directory.service';
 import { FocusTrapDirective } from './directives/focus-trap.directive';
 
+/** Tamaño del muestreo de luminancia (barato: 16x9 píxeles). */
+const LUMA_WIDTH = 16;
+const LUMA_HEIGHT = 9;
+/** Por debajo de esta media (0-255) el fotograma se considera negro. */
+const BLACK_FRAME_LUMA = 6;
+/** Fotogramas negros seguidos necesarios para dar la cámara por apagada. */
+const BLACK_FRAME_SAMPLES = 2;
+
 /**
- * Vista global de videollamadas: tarjeta de llamada entrante y panel de
- * llamada en curso, montada en la raíz de la aplicación (patrón de los
- * avisos de mensajes) para que una llamada entrante se muestre en cualquier
- * pantalla del dashboard.
+ * Vista global de llamadas: tarjeta de llamada entrante y panel de llamada en
+ * curso, montada en la raíz de la aplicación (patrón de los avisos de mensajes)
+ * para que una llamada entrante se muestre en cualquier pantalla del dashboard.
+ *
+ * <p>Cuando uno de los dos no tiene la cámara encendida no se deja el hueco en
+ * negro: se muestra la foto de perfil (y, si no tiene, sus iniciales).
  */
 @Component({
   selector: 'app-call-viewport',
@@ -28,6 +39,7 @@ export class CallViewportComponent {
   private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
+  private readonly directory = inject(UserDirectoryService);
   private readonly destroyRef = inject(DestroyRef);
 
   /** Reloj para el contador de duración de la llamada. */
@@ -35,8 +47,32 @@ export class CallViewportComponent {
   private readonly activeSince = signal(0);
   private discoveryTimer: ReturnType<typeof setInterval> | null = null;
 
+  /** Foto de perfil del otro extremo (null si no tiene: se usan las iniciales). */
+  readonly peerAvatar = signal<string | null>(null);
+  /** La otra persona tiene la cámara apagada (detectada por fotogramas negros). */
+  readonly remoteCameraOff = signal(false);
+  private blackFrames = 0;
+  private canvas: HTMLCanvasElement | null = null;
+  private readonly avatarCache = new Map<string, string | null>();
+
   private readonly remoteVideo = viewChild<ElementRef<HTMLVideoElement>>('remoteVideo');
   private readonly localVideo = viewChild<ElementRef<HTMLVideoElement>>('localVideo');
+
+  /** Mi propia foto de perfil (vídeo propio cuando la cámara está apagada). */
+  readonly myAvatar = computed(() => {
+    const user = this.auth.currentUser();
+    return user?.avatarUrl || user?.avatarData || null;
+  });
+
+  /** Mis iniciales, cuando no hay foto de perfil propia. */
+  readonly myInitials = computed(() => {
+    const user = this.auth.currentUser();
+    return this.initials(user?.name || user?.fullName || 'Tú');
+  });
+
+  /** Verdadero cuando en el área grande toca mostrar la foto en vez de vídeo. */
+  readonly showRemotePhoto = computed(() =>
+    !this.calls.remoteStream() || !this.calls.hasRemoteVideo() || this.remoteCameraOff());
 
   /** Nombre visible de la contraparte de la llamada. */
   readonly peerName = computed(() => {
@@ -74,6 +110,8 @@ export class CallViewportComponent {
     // Los streams no se enlazan con [srcObject]: se asignan de forma imperativa.
     effect(() => this.attach(this.remoteVideo(), this.calls.remoteStream(), false));
     effect(() => this.attach(this.localVideo(), this.calls.localStream(), true));
+    // Foto del otro extremo: solo hace falta una petición por persona y llamada.
+    effect(() => this.loadPeerAvatar());
 
     this.router.events.pipe(
       filter((event): event is NavigationEnd => event instanceof NavigationEnd),
@@ -86,6 +124,7 @@ export class CallViewportComponent {
 
     const ticker = setInterval(() => {
       if (this.calls.call()?.state === 'ACTIVE') this.now.set(Date.now());
+      this.checkRemoteCamera();
     }, 1000);
     this.destroyRef.onDestroy(() => {
       this.stopDiscovery();
@@ -110,6 +149,79 @@ export class CallViewportComponent {
 
   hangUp(): void {
     this.calls.hangUp();
+  }
+
+  /** Carga (una sola vez por persona) la foto del otro extremo de la llamada. */
+  private loadPeerAvatar(): void {
+    const call = this.calls.call();
+    if (!call) {
+      this.peerAvatar.set(null);
+      return;
+    }
+    const self = this.auth.currentUser()?.id ?? '';
+    const peerId = call.callerId === self ? call.calleeId : call.callerId;
+    if (!peerId) return;
+    const cached = this.avatarCache.get(peerId);
+    if (cached !== undefined) {
+      this.peerAvatar.set(cached);
+      return;
+    }
+    this.directory.getAvatar(peerId).subscribe({
+      next: profile => {
+        this.avatarCache.set(peerId, profile.avatarData);
+        if (this.calls.call()?.id === call.id) this.peerAvatar.set(profile.avatarData);
+      },
+      error: () => { /* sin foto: la interfaz se queda con las iniciales */ }
+    });
+  }
+
+  /**
+   * Vigila el vídeo remoto: cuando la otra persona apaga la cámara el
+   * navegador sigue enviando fotogramas negros, así que se mide su luminancia
+   * y, si seguidos están a negro, se pasa a mostrar su foto.
+   */
+  private checkRemoteCamera(): void {
+    const video = this.remoteVideo()?.nativeElement;
+    const watchable = this.calls.call()?.state === 'ACTIVE'
+      && this.calls.videoCall()
+      && this.calls.hasRemoteVideo()
+      && !!video
+      && video.readyState >= 2;
+
+    if (!watchable) {
+      // Sin llamada o sin pista de vídeo: se limpia la bandera para que no se
+      // quede la foto visible cuando vuelva a haber imagen.
+      if (this.calls.call()?.state !== 'ACTIVE' || !this.calls.hasRemoteVideo()) {
+        this.blackFrames = 0;
+        this.remoteCameraOff.set(false);
+      }
+      return;
+    }
+
+    const luma = this.sampleLuma(video);
+    if (luma === null) return;
+    this.blackFrames = luma < BLACK_FRAME_LUMA ? this.blackFrames + 1 : 0;
+    this.remoteCameraOff.set(this.blackFrames >= BLACK_FRAME_SAMPLES);
+  }
+
+  /** Luminancia media (0-255) del fotograma actual, o null si no se puede. */
+  private sampleLuma(video: HTMLVideoElement): number | null {
+    try {
+      if (!this.canvas) this.canvas = document.createElement('canvas');
+      this.canvas.width = LUMA_WIDTH;
+      this.canvas.height = LUMA_HEIGHT;
+      const context = this.canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) return null;
+      context.drawImage(video, 0, 0, LUMA_WIDTH, LUMA_HEIGHT);
+      const pixels = context.getImageData(0, 0, LUMA_WIDTH, LUMA_HEIGHT).data;
+      let total = 0;
+      for (let index = 0; index < pixels.length; index += 4) {
+        total += (pixels[index] + pixels[index + 1] + pixels[index + 2]) / 3;
+      }
+      return total / (pixels.length / 4);
+    } catch {
+      return null; // canvas no disponible (entorno de pruebas) o fotograma ilegible
+    }
   }
 
   private startDiscovery(): void {
