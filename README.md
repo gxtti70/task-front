@@ -11,7 +11,7 @@
 
 </div>
 
-Aplicación web de gestión de tareas desarrollada con Angular, pensada para funcionar con un backend Java y PostgreSQL. El proyecto incluye flujo de autenticación, administración de usuarios, roles y una experiencia de uso preparada para entorno local y desarrollo colaborativo.
+Aplicación web de gestión de tareas desarrollada con Angular, pensada para funcionar con un backend Java y PostgreSQL. Además del tablero Kanban y la administración de proyectos y usuarios, ahora incluye colaboración en tiempo real, chat con canales y mensajes directos, videollamadas WebRTC y notificaciones push.
 
 ## Descripción
 
@@ -20,17 +20,62 @@ Task Manager es una solución de gestión de proyectos y tareas orientada a equi
 - crear, organizar y priorizar tareas,
 - asignar roles y permisos por usuario,
 - gestionar flujos de trabajo con distintos niveles de acceso,
+- colaborar desde chat, llamadas y mensajes con adjuntos,
 - ejecutar la aplicación completa en entorno local con Docker.
 
 ## Características principales
 
 - Interfaz moderna construida con Angular 21
-- Gestión de autenticación y autorización
+- Gestión de autenticación y autorización, con inicio de sesión mediante Google
+- Recuperación de contraseña mediante códigos de verificación
 - Roles: `ADMIN`, `MANAGER`, `SCRUM`, `DEVELOPER`
+- Chat por canales de proyecto y mensajes directos
+- Adjuntos de chat: archivos, imágenes y audio
+- Estados de entrega y lectura de mensajes
+- Indicadores de presencia y de escritura en tiempo real
+- Sonido, avisos visuales y notificaciones push del navegador
+- Llamadas de voz y videollamadas WebRTC 1 a 1
+- Temas claro, oscuro y azul, con preferencia configurable desde el perfil
+- Perfiles de usuario con foto, cargo, biografía y zona horaria
+- Planes de suscripción y control de límites por funcionalidades
+- Administración de usuarios y gestión de proyectos
 - Desarrollo local simplificado con Docker Compose
 - Proxy de API configurado para entorno frontend/backend
-- Pruebas E2E con Playwright
+- Diseño responsive para escritorio y dispositivos móviles
+- Pruebas unitarias y E2E con Vitest y Playwright
 - Configuración de variables de entorno segura
+
+## Novedades recientes
+
+### Octubre 2026
+
+- Preparación de variables de entorno y configuración para despliegue en Vercel y Render.
+- Integración de suscripciones, planes y páginas de recuperación de contraseña.
+- Nuevo flujo de autenticación con Google.
+- Corrección del manejo de cookies y cierre de sesión.
+- Diseño responsive añadido a las vistas que todavía tenían problemas en móvil.
+- Mejora continua del tablero Kanban y de la gestión de tareas.
+
+### Noviembre 2026
+
+- Lanzamiento del chat de canales y conversaciones directas.
+- Soporte para enviar archivos, imágenes y audio.
+- Burbujas de mensajes, agrupación visual por autor y ajuste de textos largos.
+- Estados de mensaje enviado, recibido y visto.
+- Indicadores de presencia, estado de conexión y actividad de escritura.
+- Notificaciones push con estado activo, inactivo o bloqueado.
+- Mejoras de accesibilidad y corrección del menú móvil.
+- Selección de tema claro, oscuro y azul con una paleta inspirada en iOS.
+- Corrección del arrastre y colocación de tareas en el tablero.
+
+### Diciembre 2026
+
+- Llamadas de voz y videollamadas WebRTC privadas dentro de mensajes directos.
+- Configuración separada de permisos y acciones para llamadas y videollamadas.
+- Señalización WebRTC por eventos de oferta, respuesta y candidatos ICE.
+- Imagen de perfil utilizada como avatar de llamada cuando el usuario no comparte cámara.
+- Recuperación de contraseña reforzada con flujo por código.
+- Mejoras finales de presencia y experiencia visual del chat.
 
 ## Stack tecnológico
 
@@ -38,6 +83,9 @@ Task Manager es una solución de gestión de proyectos y tareas orientada a equi
 - TypeScript
 - RxJS
 - Tailwind CSS
+- WebRTC
+- Service Workers / notificaciones push
+- Vitest
 - Playwright
 - Docker / Docker Compose
 - PostgreSQL 16
@@ -129,7 +177,9 @@ Un `package-lock.json` regenerado con npm 11 puede ser rechazado por `npm ci` en
 npm run start
 npm run build
 npm test -- --watch=false
+npm run lint
 npm run e2e
+npm run e2e:smoke
 ```
 
 ## Estructura del proyecto
