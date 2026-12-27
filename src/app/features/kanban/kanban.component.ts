@@ -1,4 +1,5 @@
-import { Component, signal, computed, inject, OnInit } from '@angular/core';
+import { Component, signal, computed, inject, OnInit, DestroyRef } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -25,6 +26,7 @@ import { SkeletonComponent } from '../../shared/ui/skeleton.component';
 export class KanbanComponent implements OnInit {
   private taskService = inject(TaskService);
   private route = inject(ActivatedRoute);
+  private destroyRef = inject(DestroyRef);
   public authService = inject(AuthService);
   private toast = inject(ToastService);
   private projectService = inject(ProjectService);
@@ -109,7 +111,7 @@ export class KanbanComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.route.queryParamMap.subscribe(params => {
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
       const query = params.get('q');
       this.searchQuery.set(query ?? '');
     });
